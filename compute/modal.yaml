@@ -1,0 +1,19 @@
+name: eval-lab-pruning
+resources:
+  cloud: modal
+  accelerators: T4:1
+  use_spot: true
+
+file_mounts:
+  /tmp/eval-lab.zip: ./dist/eval-lab.zip
+volumes:
+  /results:
+    name: eval-lab-results
+
+run: |
+  set -eu
+  trap 'sync /results' EXIT
+  python -m zipfile -e /tmp/eval-lab.zip /tmp/eval-lab
+  cd /tmp/eval-lab
+  timeout 120 python -m pip install -q uv
+  timeout 900 python -m uv run --locked --no-dev python -m eval_lab --device cuda --log-dir /results
