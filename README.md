@@ -48,11 +48,31 @@ or production serving performance.
 
 ## GPU runs
 
-Both paths execute the same locked package with `--device cuda` and fail if no
-GPU is available. `make bundle` packages **committed** source and dependency
-files, not local credentials, `.git`, logs or the virtual environment.
+All providers execute the same locked package with `--device cuda`; there is no
+CPU or paid-provider fallback. Modal uses SkyPilot. Kaggle, Lightning AI and
+Colab use their own submission tools. `CREDITS_CONFIRMED=yes` is a manual check,
+not an account balance lookup or a spending cap.
 
-### Interactive Colab
+`make bundle` packages **committed** source and dependency files, excluding
+credentials, `.git`, logs and the virtual environment. `make gpu-script` embeds
+that archive in `dist/gpu.py` for hosts that accept a single Python file.
+These scripts need Internet access to install dependencies, not GitHub access.
+
+### Colab
+
+Google's [official CLI](https://github.com/googlecolab/google-colab-cli) can
+request a T4 and run the script without manually uploading a notebook.
+[Free GPU availability](https://research.google.com/colaboratory/faq.html) varies.
+Check your account first: a T4 can consume paid units if you have them.
+
+```sh
+make gpu-script
+uvx --from google-colab-cli==0.8.1 colab usage
+uvx --from google-colab-cli==0.8.1 colab run --gpu T4 --timeout 1100 dist/gpu.py
+```
+
+`colab run` releases the VM on completion. This is for console results; logs
+on the VM disappear at teardown. To keep per-sample checkpoints on Drive:
 
 1. Run `make colab` locally.
 2. In [Colab](https://colab.research.google.com/), upload `compute/colab.ipynb`,
@@ -61,9 +81,46 @@ files, not local credentials, `.git`, logs or the virtual environment.
 3. Run the second cell and authorize Drive for checkpoint storage in
    `MyDrive/eval-lab/logs`. Disconnect the runtime when finished.
 
-[Free Colab](https://research.google.com/colaboratory/faq.html) has variable GPU
-availability and no guaranteed monthly quota. It requires interactive use; it is
-not an unattended SkyPilot worker.
+### Kaggle
+
+Check your account's GPU quota and Internet access first. The
+[Kaggle CLI](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels_metadata.md)
+creates or updates a **private** script named `eval-lab-pruning`. Each push
+requests `NvidiaTeslaT4` and sets a 20-minute runtime limit. Only one GPU
+is used even if the allocation contains two.
+
+```sh
+uvx --python 3.12 --with six kaggle@2.2.5 auth login
+export KAGGLE_USER=your_kaggle_slug
+make kaggle CREDITS_CONFIRMED=yes
+uvx --python 3.12 --with six kaggle@2.2.5 kernels status "$KAGGLE_USER/eval-lab-pruning"
+uvx --python 3.12 --with six kaggle@2.2.5 kernels output "$KAGGLE_USER/eval-lab-pruning" -p logs/kaggle
+```
+
+Download after the run completes. Inspect flushes each sample under
+`/kaggle/working/logs`, but Kaggle may not publish interrupted-run outputs.
+
+### Lightning AI
+
+The [free plan](https://lightning.ai/pricing) includes a CPU Studio, **not**
+guaranteed GPU credits. Check any promotional credits and billing settings
+before submitting. Use an existing, running Studio with Python and pip.
+
+```sh
+brew install lightning-ai/tap/lightning  # macOS, if not installed
+lightning login
+make lightning TEAMSPACE=owner/teamspace STUDIO=studio-name CREDITS_CONFIRMED=yes
+```
+
+This uploads a uniquely named copy of `dist/gpu.py` to the Studio, then submits
+a fresh snapshot as a single-attempt T4 job with a 1,100-second command limit.
+Follow the printed job link. The Studio itself is not stopped. Inspect writes
+to [job artifacts](https://lightning.ai/docs/platform/inference/batch-jobs/job-outputs);
+replace `JOB_NAME` with the printed name to retrieve them:
+
+```sh
+lightning cp lit://owner/teamspace/jobs/JOB_NAME/logs logs/lightning
+```
 
 ### Modal via SkyPilot
 
