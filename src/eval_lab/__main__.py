@@ -1,28 +1,31 @@
 import argparse
 from pathlib import Path
 
-from inspect_ai import eval
-
-from .pruning import pruning
+from .manifest import create_run
+from .runner import execute
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark unstructured pruning")
-    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
-    parser.add_argument("--log-dir", type=Path, default=Path("logs"))
+    parser.add_argument("--device", choices=["cpu", "cuda"])
+    parser.add_argument("--log-dir", type=Path)
+    parser.add_argument(
+        "--workers", type=int, choices=[1, 2], help="2: CPU smoke test only"
+    )
+    parser.add_argument("--resume", type=Path, help="Existing locked run directory")
     args = parser.parse_args()
 
-    (log,) = eval(
-        pruning(args.device),
-        model="mockllm/model",
-        max_samples=1,
-        log_dir=str(args.log_dir),
-        log_buffer=1,
-        display="none",
-    )
+    if args.resume:
+        if args.device or args.log_dir or args.workers:
+            parser.error("--resume uses the original settings; do not pass overrides")
+        run = args.resume.resolve()
+    else:
+        run = create_run(
+            args.log_dir or Path("logs"), args.device or "cpu", args.workers or 1
+        )
+
+    log = execute(run)
     print(f"Inspect log: {log.location}")
-    if log.status != "success":
-        raise SystemExit(log.error.message if log.error else log.status)
 
     for sample in log.samples:
         values = sample.scores["performance"].value

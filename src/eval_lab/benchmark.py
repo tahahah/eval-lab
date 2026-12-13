@@ -10,6 +10,11 @@ from torch.nn import functional as F
 SPARSITIES = (70, 80, 90)
 BATCHES = (1, 64)
 SEED = 42
+EPOCHS = 10
+TRAIN_BATCH = 128
+LEARNING_RATE = 0.003
+WARMUPS = 6
+TRIALS = 30
 
 
 def train() -> tuple[tuple[Tensor, ...], Tensor, Tensor]:
@@ -30,9 +35,9 @@ def train() -> tuple[tuple[Tensor, ...], Tensor, Tensor]:
         nn.ReLU(),
         nn.Linear(512, 10, bias=False),
     )
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.003)
-    for _ in range(10):
-        for indices in torch.randperm(len(x)).split(128):
+    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    for _ in range(EPOCHS):
+        for indices in torch.randperm(len(x)).split(TRAIN_BATCH):
             optimizer.zero_grad()
             F.cross_entropy(model(x[indices]), y[indices]).backward()
             optimizer.step()
@@ -77,14 +82,14 @@ def benchmark(
     variants = (reference, masked, sparse)
     timings: list[list[float]] = [[], [], []]
     # Rotate order to distribute warm-up and clock drift across implementations.
-    for step in range(36):
+    for step in range(WARMUPS + TRIALS):
         for offset in range(3):
             index = (step + offset) % 3
             start = perf_counter_ns()
             forward(variants[index], inputs)
             if x.is_cuda:
                 torch.cuda.synchronize()
-            if step >= 6:
+            if step >= WARMUPS:
                 timings[index].append((perf_counter_ns() - start) / 1e6)
 
     dense_ms, masked_ms, csr_ms = map(median, timings)

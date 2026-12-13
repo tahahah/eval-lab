@@ -14,7 +14,8 @@ The first run downloads the pinned repositories and Python dependencies. Jobs
 run on local CPUs with an isolated home and no inherited cloud credentials.
 The runner prints a new `dist/bakeoff-…` directory each time. It retains the
 per-sample Inspect logs, merged `neo.eval` and `free.eval`, scheduler state and
-checkpoint. The two packages are not dependencies of the main harness.
+checkpoint. The harness pins NeoCompute 0.1.0 for local parallel runs.
+The comparison uses the source revisions below for both schedulers.
 
 ## What we observed
 

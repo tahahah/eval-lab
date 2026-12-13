@@ -1,4 +1,4 @@
-import platform
+from pathlib import Path
 from typing import Literal
 
 import torch
@@ -7,13 +7,21 @@ from inspect_ai.dataset import Sample
 from inspect_ai.scorer import Score, Scorer, Target, mean, scorer
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
-from .benchmark import BATCHES, SEED, SPARSITIES, benchmark, train
+from .benchmark import SEED, benchmark, train
+from .manifest import CASES, hardware, verify
 
 
 @solver
-def measure(device: str) -> Solver:
+def measure(device: str, run_dir: str | None) -> Solver:
     torch.set_num_threads(1)
-    weights, x, y = train()
+    if run_dir is None:
+        weights, x, y = train()
+    else:
+        run = Path(run_dir)
+        if verify(run)["device"] != device:
+            raise ValueError("Device does not match the locked run")
+        weights = torch.load(run / "weights.pt", weights_only=True, map_location="cpu")
+        x, y = torch.load(run / "dataset.pt", weights_only=True, map_location="cpu")
     reference = tuple(w.to(device) for w in weights)
     inputs, labels = x.to(device), y.to(device)
 
@@ -40,27 +48,23 @@ def performance() -> Scorer:
 
 
 @task
-def pruning(device: Literal["cpu", "cuda"] = "cpu") -> Task:
-    assert device in ("cpu", "cuda")
-    if device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA requested but unavailable. Select a GPU runtime.")
+def pruning(device: Literal["cpu", "cuda"] = "cpu", run_dir: str | None = None) -> Task:
+    machine = hardware(device)
     return Task(
         dataset=[
             Sample(
-                id=f"p{percent}-b{batch}",
+                id=case,
                 input=f"Prune {percent}% per layer; time batch size {batch}.",
                 metadata={"percent": percent, "batch": batch},
             )
-            for percent in SPARSITIES
-            for batch in BATCHES
+            for case, (percent, batch) in CASES.items()
         ],
-        solver=measure(device),
+        solver=measure(device, run_dir),
         scorer=performance(),
         metadata={
             "device": device,
-            "hardware": torch.cuda.get_device_name()
-            if device == "cuda"
-            else platform.platform(),
+            "hardware": machine,
+            "manifest_sha256": Path(run_dir).name if run_dir else None,
             "torch": str(torch.__version__),
             "dtype": "float32",
             "seed": SEED,

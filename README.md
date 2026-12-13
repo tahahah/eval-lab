@@ -15,8 +15,37 @@ make test
 uv run inspect view
 ```
 
-Inspect writes a `.eval` log under `logs/`, flushing after each sample. The runner
-serializes cases to avoid timing concurrent workloads. To repeat one case:
+`make local` trains once and prints a run directory under `logs/`. The directory
+name is the SHA-256 of `experiment.lock.json`. That manifest pins the reference
+weights, ordered test tensors and labels, case IDs, training and timing settings,
+device, runtime versions, source files and dependency lock. Keep the directory
+intact. The default is one worker so latency measurements do not compete.
+
+```sh
+# Exercise two local CPU workers (smoke test, not a latency benchmark).
+uv run --locked python -m eval_lab --workers 2
+
+# After interruption, pass the directory printed by the original run.
+uv run --locked python -m eval_lab --resume "logs/<manifest-sha256>"
+```
+
+Each case publishes a checksummed Inspect log under `pruning.shards/` only
+after scoring succeeds. Resume verifies the inputs and completed cases, skips
+them and retries missing cases. Only a full set of six distinct IDs becomes
+`pruning.eval`. A partial attempt outside the shard directory is ignored.
+If a checksum or the environment changes, restore the original files and
+environment or start a new run. The short reference fit must finish before a
+run is resumable; these are evaluation checkpoints, not optimizer checkpoints.
+
+The two-worker path uses [NeoCompute](https://github.com/MannanB/NeoCompute)
+with local subprocesses, local storage and one attempt per dispatch. The
+controller requires macOS or Linux and a filesystem supporting locks and atomic
+directory renames. If a worker is still finishing after the controller exits,
+let it finish before resuming. There is no automatic cloud failover or shared
+remote store. See the [scheduler comparison](experiments/schedulers/README.md)
+for the budget and recovery tests.
+
+For an exploratory case **without** a locked run, use Inspect directly:
 
 ```sh
 uv run inspect eval eval_lab/pruning --model mockllm/model --sample-id p80-b64 \
@@ -151,7 +180,8 @@ uv run --group sky modal volume get eval-lab-results / logs/modal
 ```
 
 The volume is mounted at `/results` and synced on job exit. An abrupt preemption
-can lose recently buffered volume writes. Rerun missing sample IDs as needed.
+can lose recently buffered volume writes. The launchers start a fresh run;
+`--resume` requires the saved directory and matching runtime.
 
 ## Extending the harness
 
