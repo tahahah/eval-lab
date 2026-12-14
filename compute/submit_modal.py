@@ -90,7 +90,7 @@ PROFILES: dict[ProfileName, ModalProfile] = {
         hard_cap=True,
         fixed_args=("--backend", "webgpu-vulkan"),
         node_packages=("onnxruntime-web@1.31.1", "webgpu@0.6.2"),
-        apt_packages=("libvulkan1", "libx11-6"),
+        apt_packages=("libvulkan1", "libegl1", "libx11-6", "libxext6", "libglvnd0"),
     ),
 }
 
@@ -226,13 +226,18 @@ def job_inputs(profile: ModalProfile | None = None) -> tuple[list[str], dict[str
 
 
 def worker_image(profile: ModalProfile) -> modal.Image:
-    image = modal.Image.debian_slim(python_version="3.12").pip_install(
+    base = (
+        modal.Image.from_registry("debian:trixie-slim", add_python="3.12")
+        if profile.gpu is not None and profile.node_packages
+        else modal.Image.debian_slim(python_version="3.12")
+    )
+    image = base.pip_install(
         "uv==0.13.6",
         f"neocompute=={version('neocompute')}",
         f"cloudpickle=={version('cloudpickle')}",
     )
     if profile.node_packages:
-        apt = ("curl", "xz-utils", *profile.apt_packages)
+        apt = ("ca-certificates", "curl", "xz-utils", *profile.apt_packages)
         pkgs = " ".join(profile.node_packages)
         node_url = (
             f"https://nodejs.org/dist/v{NODE_VERSION}/"
@@ -243,12 +248,13 @@ def worker_image(profile: ModalProfile) -> modal.Image:
             f"mkdir -p {SANA_RUNTIME} && cd {SANA_RUNTIME} && npm install --no-save {pkgs}",
         )
         if profile.gpu is not None:
-            icd = (
+            egl_vendor = (
                 '{"file_format_version":"1.0.0","ICD":'
-                '{"library_path":"libGLX_nvidia.so.0","api_version":"1.3.0"}}'
+                '{"library_path":"libEGL_nvidia.so.0"}}'
             )
             image = image.env({"NVIDIA_DRIVER_CAPABILITIES": "all"}).run_commands(
-                f"mkdir -p /etc/vulkan/icd.d && printf '%s\\n' '{icd}' > /etc/vulkan/icd.d/nvidia_icd.json"
+                "mkdir -p /usr/share/glvnd/egl_vendor.d"
+                f" && printf '%s\\n' '{egl_vendor}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json"
             )
     return image.add_local_file(
         ROOT / "dist/eval-lab.zip", "/tmp/eval-lab.zip", copy=True

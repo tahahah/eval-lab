@@ -142,6 +142,24 @@ async function loadRuntime(backend, variant, nodeModules) {
     Object.getPrototypeOf(adapter.features).forEach ??= function (cb) {
       new Set(this).forEach(cb);
     };
+    const origWriteBuffer = GPUQueue.prototype.writeBuffer;
+    GPUQueue.prototype.writeBuffer = function (
+      buffer,
+      bufferOffset,
+      data,
+      dataOffset = 0,
+      size,
+    ) {
+      if (ArrayBuffer.isView(data) && data.buffer instanceof SharedArrayBuffer) {
+        const bpe = data.BYTES_PER_ELEMENT ?? 1;
+        const start = dataOffset * bpe;
+        const len = size === undefined ? data.byteLength - start : size * bpe;
+        const copy = new Uint8Array(len);
+        copy.set(new Uint8Array(data.buffer, data.byteOffset + start, len));
+        return origWriteBuffer.call(this, buffer, bufferOffset, copy, 0, len);
+      }
+      return origWriteBuffer.call(this, buffer, bufferOffset, data, dataOffset, size);
+    };
   } else if (backend !== "wasm") {
     throw new Error(`Unknown backend: ${backend}`);
   }
