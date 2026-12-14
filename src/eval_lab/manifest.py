@@ -1,6 +1,7 @@
 import hashlib
 import json
 import platform
+import re
 from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CASES = {f"p{p}-b{b}": (p, b) for p in SPARSITIES for b in BATCHES}
 MODEL = "mockllm/model"
 LOCK = "experiment.lock.json"
+INPUTS = ("weights.pt", "dataset.pt")
 
 
 def hardware(device: str) -> str:
@@ -91,14 +93,22 @@ def create_run(root: Path, device: str, workers: int) -> Path:
     return run.rename(run.with_name(digest(run / LOCK)))
 
 
-def verify(run: Path) -> dict:
+def read_manifest(run: Path) -> dict:
     if digest(run / LOCK) != run.name:
         raise ValueError("Run manifest checksum mismatch")
     manifest = json.loads((run / LOCK).read_text())
     config = manifest["settings"]
     if config != settings(config["device"], config["workers"]):
         raise ValueError("Run settings, source or environment changed")
-    for name in ("weights.pt", "dataset.pt"):
+    for name in INPUTS:
+        if not re.fullmatch("[0-9a-f]{64}", manifest[name]):
+            raise ValueError(f"Invalid input digest: {name}")
+    return manifest
+
+
+def verify(run: Path) -> dict:
+    manifest = read_manifest(run)
+    for name in INPUTS:
         if digest(run / name) != manifest[name]:
             raise ValueError(f"Checksum mismatch: {name}")
-    return config
+    return manifest["settings"]

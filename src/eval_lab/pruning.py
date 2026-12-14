@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
@@ -10,14 +11,26 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver
 from .benchmark import SEED, benchmark, train
 from .manifest import CASES, hardware, verify
 
+# Inspect compares serialized task and solver arguments across shards. Only
+# the digest travels with the log, never this worker's scratch directory.
+_run_root = ContextVar[Path]("run_root")
+
+
+def locked_task(run: Path, device: Literal["cpu", "cuda"]) -> Task:
+    token = _run_root.set(run.parent)
+    try:
+        return pruning(device, run.name)
+    finally:
+        _run_root.reset(token)
+
 
 @solver
-def measure(device: str, run_dir: str | None) -> Solver:
+def measure(device: str, run_id: str | None) -> Solver:
     torch.set_num_threads(1)
-    if run_dir is None:
+    if run_id is None:
         weights, x, y = train()
     else:
-        run = Path(run_dir)
+        run = _run_root.get() / run_id
         if verify(run)["device"] != device:
             raise ValueError("Device does not match the locked run")
         weights = torch.load(run / "weights.pt", weights_only=True, map_location="cpu")
@@ -48,7 +61,7 @@ def performance() -> Scorer:
 
 
 @task
-def pruning(device: Literal["cpu", "cuda"] = "cpu", run_dir: str | None = None) -> Task:
+def pruning(device: Literal["cpu", "cuda"] = "cpu", run_id: str | None = None) -> Task:
     machine = hardware(device)
     return Task(
         dataset=[
@@ -59,12 +72,12 @@ def pruning(device: Literal["cpu", "cuda"] = "cpu", run_dir: str | None = None) 
             )
             for case, (percent, batch) in CASES.items()
         ],
-        solver=measure(device, run_dir),
+        solver=measure(device, run_id),
         scorer=performance(),
         metadata={
             "device": device,
             "hardware": machine,
-            "manifest_sha256": Path(run_dir).name if run_dir else None,
+            "manifest_sha256": run_id,
             "torch": str(torch.__version__),
             "dtype": "float32",
             "seed": SEED,

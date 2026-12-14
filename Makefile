@@ -1,7 +1,12 @@
-.PHONY: local test bundle colab modal gpu-script kaggle lightning
+.PHONY: local secrets test bundle colab modal modal-check gpu-script kaggle lightning
+
+MODAL_CLI = uv run --locked --no-env-file --group modal python compute/with_modal.py
 
 local:
 	uv run --locked python -m eval_lab
+
+secrets:
+	uv run --no-env-file --script compute/setup_env.py
 
 test:
 	uv run --locked ruff check
@@ -34,7 +39,8 @@ lightning: gpu-script
 		{ echo "Lightning GPU jobs can incur charges. Check credits first."; exit 1; }
 	uv run --script compute/submit_lightning.py "$(TEAMSPACE)" "$(STUDIO)"
 
+modal-check:
+	$(MODAL_CLI) check
+
 modal: bundle
-	@test "$(CREDITS_CONFIRMED)" = yes || \
-		{ echo "Check Modal credit balance and spend limit first. See README.md."; exit 1; }
-	uv run --locked --group sky sky launch --down -c eval-lab-modal compute/modal.yaml
+	$(MODAL_CLI) launch

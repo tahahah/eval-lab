@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .env*
+/.sky-modal/
+/.tmp_*
 logs/
 dist/
 .DS_Store
