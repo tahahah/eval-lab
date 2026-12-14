@@ -246,7 +246,7 @@ def worker_image(profile: ModalProfile) -> modal.Image:
         ROOT / "dist/eval-lab.zip", "/tmp/eval-lab.zip", copy=True
     ).run_commands(
         f"python -m zipfile -e /tmp/eval-lab.zip {PROJECT}"
-        f" && cd {PROJECT} && uv sync --locked --no-dev"
+        f" && cd {PROJECT} && uv sync --frozen --no-dev"
     )
 
 
