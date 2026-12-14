@@ -30,6 +30,8 @@ def main() -> None:
         MODAL_TOKEN_ID=required("MODAL_TOKEN_ID"),
         MODAL_TOKEN_SECRET=required("MODAL_TOKEN_SECRET"),
     )
+    if "EVAL_LAB_PROFILE" in os.environ:
+        env["EVAL_LAB_PROFILE"] = os.environ["EVAL_LAB_PROFILE"]
     if action == "launch":
         if os.environ.get("CREDITS_CONFIRMED") != "yes":
             raise SystemExit("Set CREDITS_CONFIRMED=yes to launch.")
@@ -37,6 +39,7 @@ def main() -> None:
         for key in (
             "EVAL_LAB_STORE",
             "EVAL_LAB_RESTORE",
+            "EVAL_LAB_VARIANT",
             "EVAL_LAB_WANDB",
             "EVAL_LAB_SUPABASE",
         ):

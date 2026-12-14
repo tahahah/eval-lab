@@ -1,9 +1,12 @@
-.PHONY: local secrets test bundle colab modal modal-check gpu-script kaggle lightning
+.PHONY: local local-sana secrets test bundle colab modal modal-check modal-sana-cpu-check modal-sana-cpu modal-sana-t4-check modal-sana-t4 gpu-script kaggle lightning
 
 MODAL_CLI = uv run --locked --no-env-file --group modal python compute/with_modal.py
 
 local:
 	uv run --locked python -m eval_lab
+
+local-sana:
+	uv run --locked python -m eval_lab.sana --backend "$${EVAL_LAB_BACKEND:-wasm}" --variant "$${EVAL_LAB_VARIANT:-v0-baseline}" --store "$${EVAL_LAB_STORE:-r2://eval-lab}"
 
 secrets:
 	uv run --no-env-file --script compute/setup_env.py
@@ -44,3 +47,15 @@ modal-check:
 
 modal: bundle
 	$(MODAL_CLI) launch
+
+modal-sana-cpu-check:
+	EVAL_LAB_PROFILE=sana-cpu $(MODAL_CLI) check
+
+modal-sana-cpu: bundle
+	EVAL_LAB_PROFILE=sana-cpu $(MODAL_CLI) launch
+
+modal-sana-t4-check:
+	EVAL_LAB_PROFILE=sana-t4 $(MODAL_CLI) check
+
+modal-sana-t4: bundle
+	EVAL_LAB_PROFILE=sana-t4 $(MODAL_CLI) launch

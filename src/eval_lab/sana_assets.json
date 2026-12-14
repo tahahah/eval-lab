@@ -1,0 +1,30 @@
+{
+  "decoder_ps.onnx": {
+    "bytes": 4246234,
+    "sha256": "e5c3edb483f302a06220f35f89328aee42b434a04b1b15761eba12ad8de38f12"
+  },
+  "noise.bin": {
+    "bytes": 16384,
+    "sha256": "3d37d33f076fa4fce93516f49ca99228329a6fa4236f82e6170359c26f95a14a"
+  },
+  "ref_latent.bin": {
+    "bytes": 16384,
+    "sha256": "37d11b04af7b45ba6bb9e028b3e9363b8d2a4d015eb69bcd9dade0694497cfc8"
+  },
+  "ref_ps_rgb.bin": {
+    "bytes": 786432,
+    "sha256": "44277724385ee027b04330083042245c236363e8b6bf368f27ac3f9890ad139d"
+  },
+  "ref_viewer_rgb.bin": {
+    "bytes": 786432,
+    "sha256": "4bdd1ad7007acfa82108f03e3a45afd6f737c113a98e5f9510eabb53aaf719e5"
+  },
+  "seed.bin": {
+    "bytes": 49152,
+    "sha256": "f7919b35310df36c00682bdf15141ecddfcfd87043d88e5c450247221bbbfb8b"
+  },
+  "step.onnx": {
+    "bytes": 10972366,
+    "sha256": "ab298c29ebc8255135e6a4946cfb593a1e443475264b171dc913b3037644f981"
+  }
+}

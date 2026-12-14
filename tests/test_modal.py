@@ -154,3 +154,75 @@ def test_modal_defaults_and_invalid_restore(sdk):
     with pytest.raises(SystemExit, match="r2://bucket"):
         launcher.launch()
     sdk.billing.summary.aio.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "profile_name, expected_gpu, expected_cpu, expected_mem, expected_backend",
+    [
+        ("sana-cpu", None, (0.125, 0.125), (2048, 2048), "wasm"),
+        ("sana-t4", "T4", (2, 2), (8192, 8192), "webgpu-vulkan"),
+    ],
+)
+def test_modal_sana_profiles_launch(
+    sdk,
+    tmp_path,
+    monkeypatch,
+    profile_name,
+    expected_gpu,
+    expected_cpu,
+    expected_mem,
+    expected_backend,
+):
+    project = tmp_path / "project"
+    monkeypatch.setattr(launcher, "PROJECT", project)
+    python = project / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(sys.executable)
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist/eval-lab.zip").touch()
+    pkg = project / "eval_lab"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "sana.py").write_text(
+        f"""import os
+import sys
+from pathlib import Path
+
+assert sys.argv[1:4] == ["--backend", {expected_backend!r}, "--log-dir"]
+assert sys.argv[5:] == ["--store", "r2://eval-lab", "--variant", "v1-opt"]
+assert os.environ["EVAL_LAB_NODE_MODULES"] == "/opt/sana-runtime/node_modules"
+run = Path(sys.argv[4]) / ("b" * 64)
+run.mkdir(parents=True)
+(run / "sana.eval").write_bytes(b"sana-merged")
+"""
+    )
+    os.environ.update(
+        EVAL_LAB_PROFILE=profile_name,
+        EVAL_LAB_VARIANT="v1-opt",
+    )
+
+    def deliver(timeout):
+        spawn = sdk.app.function.return_value.return_value.spawn.aio
+        files, outputs = spawn.await_args.args
+        (secrets,) = sdk.secret.call_args.args
+        with patch.dict(os.environ, secrets, clear=True):
+            return modal_entry.run(files, outputs)
+
+    sdk.call.get.aio.side_effect = deliver
+    launcher.launch()
+    options = sdk.app.function.call_args.kwargs
+    assert options["gpu"] == expected_gpu
+    assert options["cpu"] == expected_cpu
+    assert options["memory"] == expected_mem
+    output = tmp_path / "logs/modal" / ("b" * 64) / "sana.eval"
+    assert output.read_bytes() == b"sana-merged"
+
+
+def test_modal_rejects_unknown_profile_and_variant(sdk):
+    os.environ["EVAL_LAB_PROFILE"] = "unknown"
+    with pytest.raises(SystemExit, match="Unknown EVAL_LAB_PROFILE"):
+        launcher.launch()
+    os.environ["EVAL_LAB_PROFILE"] = "sana-cpu"
+    os.environ["EVAL_LAB_VARIANT"] = "v99-nope"
+    with pytest.raises(SystemExit, match="Unknown EVAL_LAB_VARIANT"):
+        launcher.launch()

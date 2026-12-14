@@ -113,6 +113,16 @@ def test_modal_requires_enabled_service_keys(modal_script, key):
             },
             {**WANDB, "WANDB_PROJECT": "repo-project"},
         ),
+        (
+            "check",
+            {"EVAL_LAB_PROFILE": "sana-cpu"},
+            {},
+        ),
+        (
+            "launch",
+            {"EVAL_LAB_PROFILE": "sana-cpu", "EVAL_LAB_VARIANT": "v1-opt"},
+            {},
+        ),
     ],
 )
 def test_modal_isolated_environment(modal_script, tmp_path, action, options, services):
@@ -125,6 +135,8 @@ def test_modal_isolated_environment(modal_script, tmp_path, action, options, ser
         "MODAL_CONFIG_PATH": os.devnull,
         "NEOCOMPUTE_CONFIG": os.devnull,
     }
+    if "EVAL_LAB_PROFILE" in options:
+        expected["EVAL_LAB_PROFILE"] = options["EVAL_LAB_PROFILE"]
     if action == "launch":
         expected.update(CREDITS_CONFIRMED="yes", **options, **R2, **services)
     script = tmp_path / "compute/submit_modal.py"
