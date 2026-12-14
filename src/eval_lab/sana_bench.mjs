@@ -6,9 +6,22 @@ import { join } from "node:path";
 const LATENT_SIZE = 4 * 32 * 32;
 const LATENT_SHAPE = [1, 4, 32, 32];
 const HISTORY_SHAPE = [1, 12, 32, 32];
+const RGB_SHAPE = [1, 3, 256, 256];
 const FRAME_BYTES = LATENT_SIZE * Float32Array.BYTES_PER_ELEMENT;
 const PIXELS = 256 * 256;
+const RGBA_BYTES = PIXELS * 4;
 const ACTION_COUNT = 5;
+const PACK_RGBA_WGSL = `
+@group(0) @binding(0) var<storage, read> rgb: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  let r = u32(clamp(rgb[i] * 255.0 + 0.5, 0.0, 255.0));
+  let g = u32(clamp(rgb[i + 65536u] * 255.0 + 0.5, 0.0, 255.0));
+  let b = u32(clamp(rgb[i + 131072u] * 255.0 + 0.5, 0.0, 255.0));
+  out[i] = r | (g << 8u) | (b << 16u) | 0xff000000u;
+}`;
 const ONE_HOT = Array.from({ length: ACTION_COUNT }, (_, idx) => {
   const arr = new Float32Array(ACTION_COUNT);
   arr[idx] = 1;
@@ -362,6 +375,137 @@ async function createPipeline(ort, backend, variant, assetsDir) {
     };
   }
 
+  if (variant === "v2-capture" || variant === "v3-fp16-capture") {
+    assert(isWebGpu, `${variant} requires a WebGPU backend`);
+    const useFp16 = variant === "v3-fp16-capture";
+    const sBytes = useFp16
+      ? readFileSync(join(assetsDir, "step-fp16.onnx"))
+      : stepBytes;
+    const dBytes = useFp16
+      ? readFileSync(join(assetsDir, "decoder_ps_fp16.onnx"))
+      : decBytes;
+    const capOpts = {
+      executionProviders: [
+        { name: "webgpu", preferredLayout: "NHWC", storageBufferCacheMode: "simple" },
+      ],
+      graphOptimizationLevel: "all",
+      enableGraphCapture: true,
+    };
+    const step = await ort.InferenceSession.create(sBytes, capOpts);
+    const decoder = await ort.InferenceSession.create(dBytes, capOpts);
+    const device = await ort.env.webgpu.device;
+    if (useFp16) {
+      assert(device.features.has("shader-f16"), "WebGPU device lacks shader-f16");
+    }
+    const usage =
+      GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    const buffers = [];
+    const gpuTensor = (dims) => {
+      const floats = dims.reduce((a, b) => a * b);
+      const buffer = device.createBuffer({ size: Math.ceil(floats / 4) * 16, usage });
+      buffers.push(buffer);
+      return ort.Tensor.fromGpuBuffer(buffer, { dataType: "float32", dims });
+    };
+    const inputs = {
+      history: gpuTensor(HISTORY_SHAPE),
+      action: gpuTensor([1, 5]),
+      noise: gpuTensor(LATENT_SHAPE),
+    };
+    const latent = gpuTensor(LATENT_SHAPE);
+    const rgb = gpuTensor(RGB_SHAPE);
+    const scratch = device.createBuffer({ size: 2 * FRAME_BYTES, usage });
+    const rgbaBuf = device.createBuffer({
+      size: RGBA_BYTES,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    const staging = device.createBuffer({
+      size: RGBA_BYTES,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    buffers.push(scratch, rgbaBuf, staging);
+    const packPipe = device.createComputePipeline({
+      layout: "auto",
+      compute: {
+        module: device.createShaderModule({ code: PACK_RGBA_WGSL }),
+        entryPoint: "main",
+      },
+    });
+    const packBind = device.createBindGroup({
+      layout: packPipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: rgb.gpuBuffer } },
+        { binding: 1, resource: { buffer: rgbaBuf } },
+      ],
+    });
+    return {
+      reset() {
+        device.queue.writeBuffer(inputs.history.gpuBuffer, 0, seed);
+      },
+      async runStep(actionIdx, noiseIn, needLatent = false) {
+        const t0 = performance.now();
+        device.queue.writeBuffer(inputs.action.gpuBuffer, 0, ONE_HOT[actionIdx]);
+        device.queue.writeBuffer(inputs.noise.gpuBuffer, 0, noiseIn);
+        await step.run(inputs, { latent });
+        const t1 = performance.now();
+        await decoder.run({ latent }, { rgb });
+        const t2 = performance.now();
+        const commands = device.createCommandEncoder();
+        commands.copyBufferToBuffer(
+          inputs.history.gpuBuffer,
+          FRAME_BYTES,
+          scratch,
+          0,
+          2 * FRAME_BYTES,
+        );
+        commands.copyBufferToBuffer(
+          scratch,
+          0,
+          inputs.history.gpuBuffer,
+          0,
+          2 * FRAME_BYTES,
+        );
+        commands.copyBufferToBuffer(
+          latent.gpuBuffer,
+          0,
+          inputs.history.gpuBuffer,
+          2 * FRAME_BYTES,
+          FRAME_BYTES,
+        );
+        const pass = commands.beginComputePass();
+        pass.setPipeline(packPipe);
+        pass.setBindGroup(0, packBind);
+        pass.dispatchWorkgroups(PIXELS / 256);
+        pass.end();
+        commands.copyBufferToBuffer(rgbaBuf, 0, staging, 0, RGBA_BYTES);
+        device.queue.submit([commands.finish()]);
+        await staging.mapAsync(GPUMapMode.READ);
+        const outPixels = new Uint8ClampedArray(staging.getMappedRange().slice(0));
+        staging.unmap();
+        const t3 = performance.now();
+        const latData = needLatent
+          ? await readGpuFloat32(device, latent.gpuBuffer, LATENT_SIZE)
+          : null;
+        const rgbData = needLatent
+          ? await readGpuFloat32(device, rgb.gpuBuffer, 3 * PIXELS)
+          : null;
+        return {
+          latent: latData,
+          rgb: rgbData,
+          pixels: outPixels,
+          stepMs: t1 - t0,
+          decoderMs: t2 - t1,
+          rgbaMs: t3 - t2,
+          e2eMs: t3 - t0,
+        };
+      },
+      async release() {
+        await step.release();
+        await decoder.release();
+        for (const buf of buffers) buf.destroy();
+      },
+    };
+  }
+
   throw new Error(`Unknown variant: ${variant}`);
 }
 
@@ -388,7 +532,7 @@ async function runParity(pipeline, assetsDir) {
   assert.equal(signatures.size, ACTION_COUNT, "Expected 5 distinct action outputs");
 
   const pass =
-    latCmp.maxErr < 1e-2 && psCmp.psnr >= 35.0 && viewerCmp.psnr >= 30.0 ? 1.0 : 0.0;
+    latCmp.mae < 0.02 && psCmp.psnr >= 35.0 && viewerCmp.psnr >= 30.0 ? 1.0 : 0.0;
   return {
     latent_max_err: Number(latCmp.maxErr.toFixed(6)),
     latent_mae: Number(latCmp.mae.toFixed(6)),

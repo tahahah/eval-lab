@@ -28,7 +28,7 @@ APP = "eval-lab"
 TIMEOUT = 900
 
 ProfileName = Literal["pruning-t4", "sana-cpu", "sana-t4"]
-SANA_VARIANTS = ("v0-baseline", "v1-opt")
+SANA_VARIANTS = ("v0-baseline", "v1-opt", "v2-capture", "v3-fp16-capture")
 
 
 @dataclass(frozen=True)

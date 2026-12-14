@@ -30,7 +30,7 @@ from .store import LocalStore, R2Store, open_store
 from .tracking import Tracking
 
 Backend = Literal["wasm", "webgpu-metal", "webgpu-vulkan"]
-Variant = Literal["v0-baseline", "v1-opt"]
+Variant = Literal["v0-baseline", "v1-opt", "v2-capture", "v3-fp16-capture"]
 Case = Literal["parity", "fps"]
 
 BACKENDS: tuple[Backend, ...] = get_args(Backend)

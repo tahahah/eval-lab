@@ -16,10 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SANA = ROOT.parent / "sana-fork"
 MANIFEST_OUT = ROOT / "src/eval_lab/sana_assets.json"
 DEFAULT_DECODER = ROOT / "logs/pacman_decoder/ps_m_20261213_142614/decoder_ps.onnx"
+DEFAULT_DECODER_FP16 = (
+    ROOT / "logs/pacman_decoder/ps_m_20261213_142614/decoder_ps_fp16.onnx"
+)
 
 ASSETS = {
     "step.onnx": SANA / "web/dist/step.onnx",
+    "step-fp16.onnx": SANA / "web/dist/step-fp16.onnx",
     "decoder_ps.onnx": DEFAULT_DECODER,
+    "decoder_ps_fp16.onnx": DEFAULT_DECODER_FP16,
     "seed.bin": SANA / "web/dist/seed.bin",
     "noise.bin": SANA / "datasets/web-test/noise.bin",
     "ref_latent.bin": SANA / "datasets/web-test/latent.bin",
@@ -28,11 +33,10 @@ ASSETS = {
 
 REF_PS_SCRIPT = """
 import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
-const [ortPath, wasmGzPath, decPath, latentPath, outPath] = process.argv.slice(1);
+const [ortPath, wasmPath, decPath, latentPath, outPath] = process.argv.slice(1);
 const ort = await import(ortPath);
 ort.env.wasm.numThreads = 1;
-ort.env.wasm.wasmBinary = gunzipSync(readFileSync(wasmGzPath));
+ort.env.wasm.wasmBinary = readFileSync(wasmPath);
 const dec = await ort.InferenceSession.create(readFileSync(decPath), { executionProviders: ["wasm"] });
 const buf = readFileSync(latentPath);
 const latent = new ort.Tensor("float32", new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4), [1, 4, 32, 32]);
@@ -69,7 +73,10 @@ def main() -> None:
                     SANA
                     / "web/node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs"
                 ),
-                str(SANA / "web/dist/runtime.gz"),
+                str(
+                    SANA
+                    / "web/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm"
+                ),
                 str(ASSETS["decoder_ps.onnx"]),
                 str(ASSETS["ref_latent.bin"]),
                 str(ref_ps),

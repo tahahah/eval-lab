@@ -45,7 +45,9 @@ def test_pinned_assets_manifest_is_valid():
     assets = sana.pinned_assets()
     expected = {
         "step.onnx",
+        "step-fp16.onnx",
         "decoder_ps.onnx",
+        "decoder_ps_fp16.onnx",
         "seed.bin",
         "noise.bin",
         "ref_latent.bin",

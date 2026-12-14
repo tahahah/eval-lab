@@ -3,6 +3,10 @@
     "bytes": 4246234,
     "sha256": "e5c3edb483f302a06220f35f89328aee42b434a04b1b15761eba12ad8de38f12"
   },
+  "decoder_ps_fp16.onnx": {
+    "bytes": 2129330,
+    "sha256": "cab46312ea160b0af0c31f1347501b698d7223c14e08782a97944b1b557a4959"
+  },
   "noise.bin": {
     "bytes": 16384,
     "sha256": "3d37d33f076fa4fce93516f49ca99228329a6fa4236f82e6170359c26f95a14a"
@@ -23,8 +27,12 @@
     "bytes": 49152,
     "sha256": "f7919b35310df36c00682bdf15141ecddfcfd87043d88e5c450247221bbbfb8b"
   },
+  "step-fp16.onnx": {
+    "bytes": 5261861,
+    "sha256": "41d7e81f7473d4c5be040225a262880dda44927bae0e1860e3098076ce365202"
+  },
   "step.onnx": {
-    "bytes": 10972366,
-    "sha256": "ab298c29ebc8255135e6a4946cfb593a1e443475264b171dc913b3037644f981"
+    "bytes": 10306072,
+    "sha256": "79a95919b9885772a1427004c3170c88ee0d5f212ed1ee89490fdfdc552bc44f"
   }
 }
