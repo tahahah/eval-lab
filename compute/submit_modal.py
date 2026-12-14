@@ -90,7 +90,7 @@ PROFILES: dict[ProfileName, ModalProfile] = {
         hard_cap=True,
         fixed_args=("--backend", "webgpu-vulkan"),
         node_packages=("onnxruntime-web@1.31.1", "webgpu@0.6.2"),
-        apt_packages=("libvulkan1",),
+        apt_packages=("libvulkan1", "libx11-6"),
     ),
 }
 
@@ -242,6 +242,14 @@ def worker_image(profile: ModalProfile) -> modal.Image:
             f"curl -fsSL {node_url} | tar -xJ -C /usr/local --strip-components=1",
             f"mkdir -p {SANA_RUNTIME} && cd {SANA_RUNTIME} && npm install --no-save {pkgs}",
         )
+        if profile.gpu is not None:
+            icd = (
+                '{"file_format_version":"1.0.0","ICD":'
+                '{"library_path":"libGLX_nvidia.so.0","api_version":"1.3.0"}}'
+            )
+            image = image.env({"NVIDIA_DRIVER_CAPABILITIES": "all"}).run_commands(
+                f"mkdir -p /etc/vulkan/icd.d && printf '%s\\n' '{icd}' > /etc/vulkan/icd.d/nvidia_icd.json"
+            )
     return image.add_local_file(
         ROOT / "dist/eval-lab.zip", "/tmp/eval-lab.zip", copy=True
     ).run_commands(

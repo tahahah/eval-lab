@@ -124,8 +124,21 @@ async function loadRuntime(backend, variant, nodeModules) {
       value: { gpu: create([flag]) },
       configurable: true,
     });
-    const adapter = await navigator.gpu.requestAdapter();
+    const adapter = await navigator.gpu.requestAdapter({
+      powerPreference: "high-performance",
+    });
     assert(adapter, `WebGPU adapter unavailable for ${backend}`);
+    const info = adapter.info || {};
+    console.error(
+      `[sana_bench] WebGPU adapter: vendor=${info.vendor || "?"} device=${info.device || "?"} desc=${info.description || "?"} fallback=${Boolean(adapter.isFallbackAdapter)}`,
+    );
+    assert(
+      !adapter.isFallbackAdapter &&
+        !`${info.device || ""} ${info.description || ""}`
+          .toLowerCase()
+          .includes("llvmpipe"),
+      `Refusing software WebGPU adapter: ${JSON.stringify(info)}`,
+    );
     Object.getPrototypeOf(adapter.features).forEach ??= function (cb) {
       new Set(this).forEach(cb);
     };

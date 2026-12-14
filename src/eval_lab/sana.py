@@ -252,11 +252,14 @@ def run_node_case(
             str(frames),
         ],
         env=env,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=540,
     )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(f"sana_bench.mjs failed (rc={proc.returncode}): {detail}")
     lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
     assert lines, f"No output from sana_bench.mjs: {proc.stderr}"
     metrics = json.loads(lines[-1])
